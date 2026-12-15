@@ -3,6 +3,11 @@ import type { Doc } from "../_generated/dataModel";
 
 export type UserRole = "user" | "admin";
 
+export interface AuthPrincipal {
+  _id: string;
+  role: UserRole;
+}
+
 /**
  * Checks whether an email is listed in the comma-separated ADMIN_EMAILS env var.
  */
@@ -25,6 +30,31 @@ export function isAdminEmail(
 export function assertIsAdmin(user: { role: UserRole }): void {
   if (user.role !== "admin") {
     throw new Error("Forbidden: Admin access required.");
+  }
+}
+
+/**
+ * Server-side RBAC:
+ * - Regular users can edit or delete ONLY their own tool listings.
+ * - Admins can delete ANY tool listing, and edit their own listings.
+ */
+export function assertCanEditOrDeleteTool(
+  user: AuthPrincipal,
+  tool: { ownerId: string },
+  action: "edit" | "delete"
+): void {
+  const isOwner = user._id === tool.ownerId;
+  if (action === "edit") {
+    if (!isOwner) {
+      throw new Error("Forbidden: You can only edit your own tool listings.");
+    }
+    return;
+  }
+
+  if (!isOwner && user.role !== "admin") {
+    throw new Error(
+      "Forbidden: Only the tool owner or an admin can delete this listing."
+    );
   }
 }
 
