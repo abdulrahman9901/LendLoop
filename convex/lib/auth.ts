@@ -59,6 +59,68 @@ export function assertCanEditOrDeleteTool(
 }
 
 /**
+ * Server-side RBAC: users cannot borrow their own tool.
+ */
+export function assertCanRequestBorrow(
+  borrowerId: string,
+  tool: { ownerId: string }
+): void {
+  if (borrowerId === tool.ownerId) {
+    throw new Error("You cannot request to borrow your own tool.");
+  }
+}
+
+/**
+ * Server-side RBAC: only the tool owner can approve, decline, or mark a loan returned.
+ * Also enforces valid loan status state transitions.
+ */
+export function assertCanManageIncomingLoan(
+  actorUserId: string,
+  loan: { ownerId: string; status: string },
+  nextStatus: "approved" | "declined" | "returned"
+): void {
+  if (actorUserId !== loan.ownerId) {
+    throw new Error(
+      "Forbidden: Only the tool owner can manage requests for this tool."
+    );
+  }
+
+  if (nextStatus === "approved" || nextStatus === "declined") {
+    if (loan.status !== "pending") {
+      throw new Error(
+        `Cannot mark loan as ${nextStatus} when current status is ${loan.status}.`
+      );
+    }
+    return;
+  }
+
+  if (nextStatus === "returned") {
+    if (loan.status !== "approved") {
+      throw new Error(
+        `Only approved/active loans can be marked returned (current status: ${loan.status}).`
+      );
+    }
+  }
+}
+
+/**
+ * Server-side RBAC: only the borrower can cancel their own pending request.
+ */
+export function assertCanCancelBorrowRequest(
+  actorUserId: string,
+  loan: { borrowerId: string; status: string }
+): void {
+  if (actorUserId !== loan.borrowerId) {
+    throw new Error(
+      "Forbidden: You can only cancel your own borrow requests."
+    );
+  }
+  if (loan.status !== "pending") {
+    throw new Error("Only pending borrow requests can be cancelled.");
+  }
+}
+
+/**
  * Looks up the authenticated user document, or returns null when unauthenticated.
  */
 export async function getCurrentUserOrNull(

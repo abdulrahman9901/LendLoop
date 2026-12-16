@@ -247,13 +247,8 @@ export function MyListingsView() {
       )}
 
       {listings === undefined ? (
-        <div className="space-y-3">
-          {[1, 2].map((i) => (
-            <div
-              key={i}
-              className="h-24 animate-pulse rounded-xl border border-slate-200 bg-white"
-            />
-          ))}
+        <div className="rounded-xl border border-slate-200 bg-white p-10 text-center text-sm text-slate-500">
+          Loading your listings...
         </div>
       ) : listings.length === 0 ? (
         <div className="rounded-xl border border-dashed border-slate-300 bg-white p-10 text-center">

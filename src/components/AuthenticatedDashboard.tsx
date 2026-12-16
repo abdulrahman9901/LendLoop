@@ -3,12 +3,14 @@
 import { useState } from "react";
 import { UserButton } from "@clerk/nextjs";
 import { useQuery } from "convex/react";
-import { Award, Package, Shield, Wrench } from "lucide-react";
+import { Award, Inbox, Package, Send, Shield, Wrench } from "lucide-react";
 import { api } from "@convex/_generated/api";
 import { AllToolsView } from "./views/AllToolsView";
 import { MyListingsView } from "./views/MyListingsView";
+import { MyRequestsView } from "./views/MyRequestsView";
+import { IncomingRequestsView } from "./views/IncomingRequestsView";
 
-type TabId = "all-tools" | "my-listings";
+type TabId = "all-tools" | "my-listings" | "my-requests" | "incoming";
 
 export function AuthenticatedDashboard() {
   const currentUser = useQuery(api.users.getCurrentUser);
@@ -23,6 +25,8 @@ export function AuthenticatedDashboard() {
   }> = [
     { id: "all-tools", label: "All Tools", icon: Wrench },
     { id: "my-listings", label: "My Listings", icon: Package },
+    { id: "my-requests", label: "My Requests", icon: Send },
+    { id: "incoming", label: "Incoming Requests", icon: Inbox },
   ];
 
   return (
@@ -96,6 +100,8 @@ export function AuthenticatedDashboard() {
           <>
             {activeTab === "all-tools" && <AllToolsView />}
             {activeTab === "my-listings" && <MyListingsView />}
+            {activeTab === "my-requests" && <MyRequestsView />}
+            {activeTab === "incoming" && <IncomingRequestsView />}
           </>
         )}
       </main>

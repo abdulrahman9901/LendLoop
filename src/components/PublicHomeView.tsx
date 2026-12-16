@@ -80,13 +80,8 @@ export function PublicHomeView() {
           </div>
 
           {availableTools === undefined ? (
-            <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
-              {[1, 2, 3].map((i) => (
-                <div
-                  key={i}
-                  className="h-24 animate-pulse rounded-xl border border-slate-200 bg-white p-5"
-                />
-              ))}
+            <div className="rounded-xl border border-slate-200 bg-white p-10 text-center text-sm text-slate-500">
+              Loading available tools...
             </div>
           ) : availableTools.length === 0 ? (
             <div className="rounded-xl border border-dashed border-slate-300 bg-white p-10 text-center">
