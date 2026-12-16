@@ -2,7 +2,7 @@
 
 import { useState } from "react";
 import { useMutation, useQuery } from "convex/react";
-import { AlertTriangle, Award, Shield, Trash2 } from "lucide-react";
+import { Activity, AlertTriangle, Award, Shield, Trash2 } from "lucide-react";
 import { api } from "@convex/_generated/api";
 import type { Id } from "@convex/_generated/dataModel";
 import { formatRelativeTime, getErrorMessage } from "@/lib/format";
@@ -11,6 +11,9 @@ export function AdminPanelView() {
   const allLoans = useQuery(api.loans.listAllLoansForAdmin);
   const lenders = useQuery(api.users.listLendersForAdmin);
   const allTools = useQuery(api.tools.listAuthenticatedTools, {});
+  const automationEvents = useQuery(
+    api.automation.listRecentAutomationEventsForAdmin
+  );
 
   const setTrustedLender = useMutation(api.users.setTrustedLender);
   const deleteTool = useMutation(api.tools.deleteTool);
@@ -234,6 +237,46 @@ export function AdminPanelView() {
                   <Trash2 className="h-3.5 w-3.5" />
                   Remove
                 </button>
+              </div>
+            ))
+          )}
+        </div>
+      </section>
+
+      {/* 4. Automation & Error Audit Log */}
+      <section className="space-y-3">
+        <h2 className="flex items-center gap-1.5 text-sm font-semibold text-slate-900">
+          <Activity className="h-4 w-4 text-teal-700" />
+          Recent n8n Automation Events
+        </h2>
+        <div className="divide-y divide-slate-100 rounded-xl border border-slate-200 bg-white shadow-xs">
+          {automationEvents === undefined ? (
+            <p className="p-4 text-xs text-slate-400">Loading events...</p>
+          ) : automationEvents.length === 0 ? (
+            <p className="p-4 text-xs text-slate-500">
+              No automation events logged yet.
+            </p>
+          ) : (
+            automationEvents.map((ev) => (
+              <div
+                key={ev._id}
+                className="flex flex-wrap items-center justify-between gap-2 px-4 py-3 text-xs"
+              >
+                <div className="flex items-center gap-2">
+                  <span
+                    className={`rounded-full px-2 py-0.5 text-[11px] font-medium ${
+                      ev.status === "failed"
+                        ? "bg-rose-50 text-rose-700"
+                        : "bg-emerald-50 text-emerald-700"
+                    }`}
+                  >
+                    {ev.eventType}
+                  </span>
+                  <span className="text-slate-700">{ev.summary}</span>
+                </div>
+                <span className="text-slate-400">
+                  {formatRelativeTime(ev.createdAt)}
+                </span>
               </div>
             ))
           )}

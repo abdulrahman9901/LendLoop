@@ -1,4 +1,5 @@
 import { mutation, query } from "./_generated/server";
+import { internal } from "./_generated/api";
 import { v } from "convex/values";
 import {
   assertCanCancelBorrowRequest,
@@ -64,6 +65,25 @@ export const createBorrowRequest = mutation({
       updatedAt: now,
     });
 
+    const owner = await ctx.db.get(tool.ownerId);
+    if (owner) {
+      await ctx.scheduler.runAfter(
+        0,
+        internal.automation.notifyRequestStatusChange,
+        {
+          eventId: `loan:${loanId}:pending:${now}`,
+          eventType: "borrow_request_created",
+          loanId,
+          toolName: tool.name,
+          status: "pending",
+          startDate: args.startDate,
+          endDate: args.endDate,
+          recipientEmail: owner.email,
+          recipientRole: "owner",
+        }
+      );
+    }
+
     return { loanId };
   },
 });
@@ -118,6 +138,25 @@ export const approveLoan = mutation({
       updatedAt: now,
     });
 
+    const borrower = await ctx.db.get(loan.borrowerId);
+    if (borrower) {
+      await ctx.scheduler.runAfter(
+        0,
+        internal.automation.notifyRequestStatusChange,
+        {
+          eventId: `loan:${loan._id}:approved:${now}`,
+          eventType: "borrow_request_approved",
+          loanId: loan._id,
+          toolName: tool.name,
+          status: "approved",
+          startDate: loan.startDate,
+          endDate: loan.endDate,
+          recipientEmail: borrower.email,
+          recipientRole: "borrower",
+        }
+      );
+    }
+
     return { ok: true };
   },
 });
@@ -138,10 +177,31 @@ export const declineLoan = mutation({
 
     assertCanManageIncomingLoan(owner._id, loan, "declined");
 
+    const now = Date.now();
     await ctx.db.patch(loan._id, {
       status: "declined",
-      updatedAt: Date.now(),
+      updatedAt: now,
     });
+
+    const tool = await ctx.db.get(loan.toolId);
+    const borrower = await ctx.db.get(loan.borrowerId);
+    if (borrower) {
+      await ctx.scheduler.runAfter(
+        0,
+        internal.automation.notifyRequestStatusChange,
+        {
+          eventId: `loan:${loan._id}:declined:${now}`,
+          eventType: "borrow_request_declined",
+          loanId: loan._id,
+          toolName: tool?.name ?? "Tool",
+          status: "declined",
+          startDate: loan.startDate,
+          endDate: loan.endDate,
+          recipientEmail: borrower.email,
+          recipientRole: "borrower",
+        }
+      );
+    }
 
     return { ok: true };
   },
@@ -185,6 +245,25 @@ export const markLoanReturned = mutation({
         availability: "available",
         updatedAt: now,
       });
+    }
+
+    const borrower = await ctx.db.get(loan.borrowerId);
+    if (borrower) {
+      await ctx.scheduler.runAfter(
+        0,
+        internal.automation.notifyRequestStatusChange,
+        {
+          eventId: `loan:${loan._id}:returned:${now}`,
+          eventType: "borrow_loan_returned",
+          loanId: loan._id,
+          toolName: tool?.name ?? "Tool",
+          status: "returned",
+          startDate: loan.startDate,
+          endDate: loan.endDate,
+          recipientEmail: borrower.email,
+          recipientRole: "borrower",
+        }
+      );
     }
 
     return { ok: true };

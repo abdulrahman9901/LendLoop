@@ -8,8 +8,11 @@
  * @module
  */
 
+import type * as automation from "../automation.js";
+import type * as http from "../http.js";
 import type * as lib_auth from "../lib/auth.js";
 import type * as lib_constants from "../lib/constants.js";
+import type * as lib_hmac from "../lib/hmac.js";
 import type * as lib_validation from "../lib/validation.js";
 import type * as loans from "../loans.js";
 import type * as tools from "../tools.js";
@@ -22,8 +25,11 @@ import type {
 } from "convex/server";
 
 declare const fullApi: ApiFromModules<{
+  automation: typeof automation;
+  http: typeof http;
   "lib/auth": typeof lib_auth;
   "lib/constants": typeof lib_constants;
+  "lib/hmac": typeof lib_hmac;
   "lib/validation": typeof lib_validation;
   loans: typeof loans;
   tools: typeof tools;
