@@ -1,0 +1,267 @@
+{
+  "name": "LendLoop - Daily Overdue Reminders",
+  "nodes": [
+    {
+      "parameters": {
+        "rule": {
+          "interval": [
+            {
+              "field": "days",
+              "triggerAtHour": 9,
+              "triggerAtMinute": 0
+            }
+          ]
+        }
+      },
+      "id": "schedule-trigger",
+      "name": "Daily Schedule Trigger",
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.2,
+      "position": [220, 240]
+    },
+    {
+      "parameters": {},
+      "id": "manual-trigger",
+      "name": "Manual Trigger (Testing)",
+      "type": "n8n-nodes-base.manualTrigger",
+      "typeVersion": 1,
+      "position": [220, 420]
+    },
+    {
+      "parameters": {
+        "jsCode": "const crypto = require('crypto');\n\nconst secret = $env.WEBHOOK_SIGNING_SECRET || process.env.WEBHOOK_SIGNING_SECRET;\nif (!secret) {\n  throw new Error('WEBHOOK_SIGNING_SECRET is not configured in n8n environment');\n}\n\nconst convexTimestamp = String(Math.floor(Date.now() / 1000));\nconst convexSignature = crypto\n  .createHmac('sha256', secret)\n  .update(`${convexTimestamp}.`)\n  .digest('hex');\n\nreturn [{ json: { convexTimestamp, convexSignature } }];"
+      },
+      "id": "sign-get-overdue",
+      "name": "Sign Overdue Loans Request",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [480, 320]
+    },
+    {
+      "parameters": {
+        "method": "GET",
+        "url": "={{ $env.CONVEX_HTTP_ACTIONS_URL }}/api/n8n/overdue-loans",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "X-LendLoop-Signature",
+              "value": "={{ $json.convexSignature }}"
+            },
+            {
+              "name": "X-LendLoop-Timestamp",
+              "value": "={{ $json.convexTimestamp }}"
+            }
+          ]
+        },
+        "options": {
+          "timeout": 10000
+        }
+      },
+      "id": "fetch-overdue-loans",
+      "name": "Fetch Overdue Loans from Convex",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [740, 320],
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 2000
+    },
+    {
+      "parameters": {
+        "jsCode": "const crypto = require('crypto');\n\nconst secret = $env.WEBHOOK_SIGNING_SECRET || process.env.WEBHOOK_SIGNING_SECRET;\nconst response = $input.first().json;\nconst loans = Array.isArray(response.loans) ? response.loans : [];\nconst reminderDate = response.date || new Date().toISOString().slice(0, 10);\nconst hasNotificationWebhook = Boolean(\n  ($env.NOTIFICATION_WEBHOOK_URL || process.env.NOTIFICATION_WEBHOOK_URL || '').trim()\n);\n\nif (loans.length === 0) {\n  console.log(JSON.stringify({ level: 'info', type: 'overdue_check', date: reminderDate, overdueCount: 0 }));\n  return [];\n}\n\nreturn loans.map((loan) => {\n  const notification = {\n    channel: 'lendloop-overdue-reminder',\n    loanId: loan.loanId,\n    recipientEmail: loan.recipientEmail,\n    subject: `LendLoop Reminder: \"${loan.toolName}\" is overdue`,\n    message: `Your borrow window for \"${loan.toolName}\" ended on ${loan.endDate}. Please coordinate returning it to the lender.`,\n  };\n\n  console.log(JSON.stringify({\n    level: 'info',\n    type: 'mock_overdue_reminder',\n    loanId: loan.loanId,\n    endDate: loan.endDate,\n    idempotencyKey: loan.idempotencyKey,\n  }));\n\n  const writebackPayload = {\n    idempotencyKey: loan.idempotencyKey,\n    loanId: loan.loanId,\n    summary: 'Overdue reminder sent',\n    reminderDate,\n  };\n\n  const convexRawBody = JSON.stringify(writebackPayload);\n  const convexTimestamp = String(Math.floor(Date.now() / 1000));\n  const convexSignature = crypto\n    .createHmac('sha256', secret)\n    .update(`${convexTimestamp}.${convexRawBody}`)\n    .digest('hex');\n\n  return {\n    json: {\n      notification,\n      hasNotificationWebhook,\n      convexRawBody,\n      convexTimestamp,\n      convexSignature,\n    },\n  };\n});"
+      },
+      "id": "prepare-reminders",
+      "name": "Prepare Reminders & Sign Write-Backs",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [1000, 320]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict"
+          },
+          "conditions": [
+            {
+              "id": "has-webhook-cond",
+              "leftValue": "={{ $json.hasNotificationWebhook }}",
+              "rightValue": true,
+              "operator": {
+                "type": "boolean",
+                "operation": "equals"
+              }
+            }
+          ],
+          "combinator": "and"
+        }
+      },
+      "id": "if-external-sink",
+      "name": "External Notification URL Set?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2,
+      "position": [1260, 320]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $env.NOTIFICATION_WEBHOOK_URL }}",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify($json.notification) }}",
+        "options": {
+          "timeout": 10000
+        }
+      },
+      "id": "send-reminder",
+      "name": "Send Reminder Notification",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [1500, 220],
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 2000
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $env.CONVEX_HTTP_ACTIONS_URL }}/api/n8n/reminder-status",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Content-Type",
+              "value": "application/json"
+            },
+            {
+              "name": "X-LendLoop-Signature",
+              "value": "={{ $('Prepare Reminders & Sign Write-Backs').item.json.convexSignature }}"
+            },
+            {
+              "name": "X-LendLoop-Timestamp",
+              "value": "={{ $('Prepare Reminders & Sign Write-Backs').item.json.convexTimestamp }}"
+            }
+          ]
+        },
+        "sendBody": true,
+        "contentType": "raw",
+        "rawContentType": "application/json",
+        "body": "={{ $('Prepare Reminders & Sign Write-Backs').item.json.convexRawBody }}",
+        "options": {
+          "timeout": 10000
+        }
+      },
+      "id": "writeback-reminder",
+      "name": "Write Back Reminder Status to Convex",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [1760, 320],
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 2000
+    }
+  ],
+  "connections": {
+    "Daily Schedule Trigger": {
+      "main": [
+        [
+          {
+            "node": "Sign Overdue Loans Request",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Manual Trigger (Testing)": {
+      "main": [
+        [
+          {
+            "node": "Sign Overdue Loans Request",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Sign Overdue Loans Request": {
+      "main": [
+        [
+          {
+            "node": "Fetch Overdue Loans from Convex",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Fetch Overdue Loans from Convex": {
+      "main": [
+        [
+          {
+            "node": "Prepare Reminders & Sign Write-Backs",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Prepare Reminders & Sign Write-Backs": {
+      "main": [
+        [
+          {
+            "node": "External Notification URL Set?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "External Notification URL Set?": {
+      "main": [
+        [
+          {
+            "node": "Send Reminder Notification",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Write Back Reminder Status to Convex",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Send Reminder Notification": {
+      "main": [
+        [
+          {
+            "node": "Write Back Reminder Status to Convex",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": false,
+  "settings": {
+    "executionOrder": "v1",
+    "errorWorkflow": "lendloop-error-handler"
+  },
+  "versionId": "1",
+  "meta": {
+    "templateCredsSetupCompleted": true
+  },
+  "tags": [
+    {
+      "name": "lendloop"
+    }
+  ]
+}

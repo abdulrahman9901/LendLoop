@@ -1,0 +1,215 @@
+{
+  "id": "lendloop-error-handler",
+  "name": "LendLoop - Error Handler",
+  "nodes": [
+    {
+      "parameters": {},
+      "id": "error-trigger",
+      "name": "Error Trigger",
+      "type": "n8n-nodes-base.errorTrigger",
+      "typeVersion": 1,
+      "position": [240, 300]
+    },
+    {
+      "parameters": {
+        "jsCode": "const crypto = require('crypto');\n\nconst secret = $env.WEBHOOK_SIGNING_SECRET || process.env.WEBHOOK_SIGNING_SECRET;\nconst input = $input.first().json || {};\n\nconst workflowName = String(input.workflow?.name || 'unknown-workflow').slice(0, 100);\nconst executionId = String(input.execution?.id || `exec-${Date.now()}`).slice(0, 80);\nconst failedNode = String(input.execution?.lastNodeExecuted || 'unknown-node').slice(0, 100);\nconst rawMsg = String(input.execution?.error?.message || 'Unhandled workflow error');\n\n// Strip potential tokens/emails so error alerts never leak secrets or PII\nconst sanitizedMessage = rawMsg\n  .replace(/[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\\.[A-Za-z]{2,}/g, '[redacted-email]')\n  .replace(/(bearer|signature|secret|token)[=: ]+[^\\s,;]+/gi, '$1=[redacted]')\n  .slice(0, 200);\n\nconst timestamp = new Date().toISOString();\n\nconst alertPayload = {\n  workflowName,\n  executionId,\n  failedNode,\n  errorMessage: sanitizedMessage,\n  timestamp,\n};\n\nconsole.error(JSON.stringify({ level: 'error', type: 'n8n_workflow_error', ...alertPayload }));\n\nconst convexPayload = {\n  idempotencyKey: `error:${executionId}:${failedNode}`,\n  eventType: 'workflow_error',\n  status: 'failed',\n  summary: `${workflowName} failed at ${failedNode}: ${sanitizedMessage}`,\n  metadata: {\n    workflowName,\n    executionId,\n    failedNode,\n  },\n};\n\nconst convexRawBody = JSON.stringify(convexPayload);\nconst convexTimestamp = String(Math.floor(Date.now() / 1000));\nconst convexSignature = secret\n  ? crypto.createHmac('sha256', secret).update(`${convexTimestamp}.${convexRawBody}`).digest('hex')\n  : '';\n\nreturn [{\n  json: {\n    alertPayload,\n    hasConvexConfig: Boolean(secret && ($env.CONVEX_HTTP_ACTIONS_URL || process.env.CONVEX_HTTP_ACTIONS_URL)),\n    hasAlertWebhook: Boolean(($env.ERROR_ALERT_WEBHOOK_URL || process.env.ERROR_ALERT_WEBHOOK_URL || '').trim()),\n    convexRawBody,\n    convexTimestamp,\n    convexSignature,\n  },\n}];"
+      },
+      "id": "sanitize-error",
+      "name": "Sanitize Error Context & Sign",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [500, 300]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict"
+          },
+          "conditions": [
+            {
+              "id": "has-convex-cond",
+              "leftValue": "={{ $json.hasConvexConfig }}",
+              "rightValue": true,
+              "operator": {
+                "type": "boolean",
+                "operation": "equals"
+              }
+            }
+          ],
+          "combinator": "and"
+        }
+      },
+      "id": "if-convex-config",
+      "name": "Convex Audit Configured?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2,
+      "position": [760, 220]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $env.CONVEX_HTTP_ACTIONS_URL }}/api/n8n/automation-events",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Content-Type",
+              "value": "application/json"
+            },
+            {
+              "name": "X-LendLoop-Signature",
+              "value": "={{ $json.convexSignature }}"
+            },
+            {
+              "name": "X-LendLoop-Timestamp",
+              "value": "={{ $json.convexTimestamp }}"
+            }
+          ]
+        },
+        "sendBody": true,
+        "contentType": "raw",
+        "rawContentType": "application/json",
+        "body": "={{ $json.convexRawBody }}",
+        "options": {
+          "timeout": 10000
+        }
+      },
+      "id": "log-to-convex",
+      "name": "Log Error to Convex Audit Table",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [1020, 140],
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 2000
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict"
+          },
+          "conditions": [
+            {
+              "id": "has-alert-cond",
+              "leftValue": "={{ $('Sanitize Error Context & Sign').item.json.hasAlertWebhook }}",
+              "rightValue": true,
+              "operator": {
+                "type": "boolean",
+                "operation": "equals"
+              }
+            }
+          ],
+          "combinator": "and"
+        }
+      },
+      "id": "if-alert-webhook",
+      "name": "External Alert Webhook Set?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2,
+      "position": [1280, 220]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $env.ERROR_ALERT_WEBHOOK_URL }}",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify($('Sanitize Error Context & Sign').item.json.alertPayload) }}",
+        "options": {
+          "timeout": 10000
+        }
+      },
+      "id": "send-alert",
+      "name": "Send External Alert",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [1540, 220],
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 2000
+    }
+  ],
+  "connections": {
+    "Error Trigger": {
+      "main": [
+        [
+          {
+            "node": "Sanitize Error Context & Sign",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Sanitize Error Context & Sign": {
+      "main": [
+        [
+          {
+            "node": "Convex Audit Configured?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Convex Audit Configured?": {
+      "main": [
+        [
+          {
+            "node": "Log Error to Convex Audit Table",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "External Alert Webhook Set?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Log Error to Convex Audit Table": {
+      "main": [
+        [
+          {
+            "node": "External Alert Webhook Set?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "External Alert Webhook Set?": {
+      "main": [
+        [
+          {
+            "node": "Send External Alert",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": false,
+  "settings": {
+    "executionOrder": "v1"
+  },
+  "versionId": "1",
+  "meta": {
+    "templateCredsSetupCompleted": true
+  },
+  "tags": [
+    {
+      "name": "lendloop"
+    }
+  ]
+}
