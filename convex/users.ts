@@ -1,6 +1,6 @@
 import { internalMutation, mutation, query } from "./_generated/server";
 import { v } from "convex/values";
-import { getCurrentUserOrNull, isAdminEmail } from "./lib/auth";
+import { getCurrentUserOrNull, isAdminEmail, requireAdmin } from "./lib/auth";
 
 /**
  * Syncs the authenticated Clerk user into Convex's `users` table.
@@ -85,6 +85,62 @@ export const getCurrentUser = query({
       role: user.role,
       isTrustedLender: user.isTrustedLender,
     };
+  },
+});
+
+/**
+ * Admin-only: lists all users so admins can manage "Trusted Lender" status.
+ */
+export const listLendersForAdmin = query({
+  args: {},
+  handler: async (ctx) => {
+    await requireAdmin(ctx);
+
+    const users = await ctx.db.query("users").collect();
+    const tools = await ctx.db.query("tools").collect();
+
+    const toolCountByOwner = new Map<string, number>();
+    for (const tool of tools) {
+      const key = tool.ownerId as string;
+      toolCountByOwner.set(key, (toolCountByOwner.get(key) ?? 0) + 1);
+    }
+
+    return users
+      .map((u) => ({
+        _id: u._id,
+        name: u.name,
+        email: u.email,
+        role: u.role,
+        isTrustedLender: u.isTrustedLender,
+        toolCount: toolCountByOwner.get(u._id as string) ?? 0,
+        createdAt: u.createdAt,
+      }))
+      .sort((a, b) => b.createdAt - a.createdAt);
+  },
+});
+
+/**
+ * Admin-only: toggles "Trusted Lender" badge on any user.
+ */
+export const setTrustedLender = mutation({
+  args: {
+    userId: v.id("users"),
+    isTrustedLender: v.boolean(),
+  },
+  handler: async (ctx, args) => {
+    await requireAdmin(ctx);
+
+    const target = await ctx.db.get(args.userId);
+    if (!target) {
+      throw new Error("User not found.");
+    }
+
+    await ctx.db.patch(args.userId, {
+      isTrustedLender: args.isTrustedLender,
+      updatedAt: Date.now(),
+    });
+
+    return { ok: true, userId: args.userId, isTrustedLender: args.isTrustedLender };
   },
 });
 

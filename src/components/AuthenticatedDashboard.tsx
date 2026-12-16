@@ -9,8 +9,9 @@ import { AllToolsView } from "./views/AllToolsView";
 import { MyListingsView } from "./views/MyListingsView";
 import { MyRequestsView } from "./views/MyRequestsView";
 import { IncomingRequestsView } from "./views/IncomingRequestsView";
+import { AdminPanelView } from "./views/AdminPanelView";
 
-type TabId = "all-tools" | "my-listings" | "my-requests" | "incoming";
+type TabId = "all-tools" | "my-listings" | "my-requests" | "incoming" | "admin";
 
 export function AuthenticatedDashboard() {
   const currentUser = useQuery(api.users.getCurrentUser);
@@ -22,12 +23,18 @@ export function AuthenticatedDashboard() {
     id: TabId;
     label: string;
     icon: React.ComponentType<{ className?: string }>;
+    adminOnly?: boolean;
   }> = [
     { id: "all-tools", label: "All Tools", icon: Wrench },
     { id: "my-listings", label: "My Listings", icon: Package },
     { id: "my-requests", label: "My Requests", icon: Send },
     { id: "incoming", label: "Incoming Requests", icon: Inbox },
+    { id: "admin", label: "Admin Panel", icon: Shield, adminOnly: true },
   ];
+
+  const visibleTabs = tabs.filter((t) => !t.adminOnly || isAdmin);
+  const resolvedTab: TabId =
+    activeTab === "admin" && !isAdmin ? "all-tools" : activeTab;
 
   return (
     <div className="min-h-screen bg-slate-50">
@@ -65,9 +72,9 @@ export function AuthenticatedDashboard() {
         </div>
 
         <nav className="mx-auto flex max-w-6xl gap-1 overflow-x-auto px-6">
-          {tabs.map((tab) => {
+          {visibleTabs.map((tab) => {
             const Icon = tab.icon;
-            const active = activeTab === tab.id;
+            const active = resolvedTab === tab.id;
             return (
               <button
                 key={tab.id}
@@ -98,10 +105,11 @@ export function AuthenticatedDashboard() {
           </div>
         ) : (
           <>
-            {activeTab === "all-tools" && <AllToolsView />}
-            {activeTab === "my-listings" && <MyListingsView />}
-            {activeTab === "my-requests" && <MyRequestsView />}
-            {activeTab === "incoming" && <IncomingRequestsView />}
+            {resolvedTab === "all-tools" && <AllToolsView />}
+            {resolvedTab === "my-listings" && <MyListingsView />}
+            {resolvedTab === "my-requests" && <MyRequestsView />}
+            {resolvedTab === "incoming" && <IncomingRequestsView />}
+            {resolvedTab === "admin" && isAdmin && <AdminPanelView />}
           </>
         )}
       </main>

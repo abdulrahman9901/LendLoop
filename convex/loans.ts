@@ -4,6 +4,7 @@ import {
   assertCanCancelBorrowRequest,
   assertCanManageIncomingLoan,
   assertCanRequestBorrow,
+  requireAdmin,
   requireUser,
 } from "./lib/auth";
 import {
@@ -283,6 +284,50 @@ export const listIncomingRequests = query({
             toolId: loan.toolId,
             toolName: tool?.name ?? "Removed Tool",
             toolCategory: tool?.category ?? "other",
+            borrowerName: borrower?.name ?? "Neighbor",
+            startDate: loan.startDate,
+            endDate: loan.endDate,
+            status: loan.status,
+            isOverdue: isLoanOverdue(loan, todayIso),
+            lastReminderSentAt: loan.lastReminderSentAt,
+            lastNotificationSentAt: loan.lastNotificationSentAt,
+            lastAutomationSummary: loan.lastAutomationSummary,
+            createdAt: loan.createdAt,
+          };
+        })
+    );
+
+    return enriched;
+  },
+});
+
+/**
+ * Admin-only view: All loans across the entire platform.
+ */
+export const listAllLoansForAdmin = query({
+  args: {},
+  handler: async (ctx) => {
+    await requireAdmin(ctx);
+    const todayIso = getTodayIsoUtc();
+
+    const loans = await ctx.db.query("loans").collect();
+
+    const enriched = await Promise.all(
+      loans
+        .sort((a, b) => b.createdAt - a.createdAt)
+        .map(async (loan) => {
+          const [tool, owner, borrower] = await Promise.all([
+            ctx.db.get(loan.toolId),
+            ctx.db.get(loan.ownerId),
+            ctx.db.get(loan.borrowerId),
+          ]);
+          return {
+            _id: loan._id,
+            toolId: loan.toolId,
+            toolName: tool?.name ?? "Removed Tool",
+            toolCategory: tool?.category ?? "other",
+            ownerName: owner?.name ?? "Neighbor",
+            ownerIsTrustedLender: owner?.isTrustedLender ?? false,
             borrowerName: borrower?.name ?? "Neighbor",
             startDate: loan.startDate,
             endDate: loan.endDate,
